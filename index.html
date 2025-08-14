@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>Undertale風完全版ゲーム</title>
+<style>
+  body { margin: 0; background: black; }
+  canvas { display: block; margin: auto; background: #000; }
+</style>
+</head>
+<body>
+<canvas id="gameCanvas" width="640" height="480"></canvas>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/howler/2.2.3/howler.min.js"></script>
+<script>
+// ---------- 初期設定 ----------
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+let currentMode = 'map'; // map or battle or dialogue
+let battleEnemy = null;
+let dialogueText = '';
+
+// プレイヤー
+let player = { x:300, y:220, size:32, color:'white', speed:5, hp:100 };
+
+// アイテム・NPC・壁・敵・ドア
+let items = [{ x:150,y:200,size:20,type:'heal',color:'green' }];
+let hasShield = false;
+let traps = [{ x:250,y:250,width:40,height:40,damage:10 }];
+let npcs = [{ x:100,y:350,size:32,color:'blue',message:'HP回復アイテムがあるよ！'}];
+let walls = [{ x:100,y:100,width:200,height:20 },{ x:400,y:300,width:20,height:150 }];
+let doors = [{ x:600,y:400,width:40,height:40,targetMap:'room2' }];
+let enemies = [{ x:200,y:150,size:32,color:'red',hp:50 }];
+
+// 戦闘関連
+let bullets = [];
+let commandOptions = ['攻撃','行動','逃げる'];
+let selectedCommand = 0;
+
+// 音楽・効果音
+const bgm = new Howl({ src:['bgm.mp3'], loop:true, volume:0.5 });
+const hitSfx = new Howl({ src:['hit.mp3'], volume:0.7 });
+const healSfx = new Howl({ src:['heal.mp3'], volume:0.7 });
+
+// キー入力
+let keys = {};
+document.addEventListener('keydown', e=>keys[e.key]=true);
+document.addEventListener('keyup', e=>keys[e.key]=false);
+
+// ---------- 衝突判定 ----------
+function checkCollision(a,b){ return a.x < b.x+(b.width||b.size) && a.x+a.size>b.x && a.y<b.y+(b.height||b.size) && a.y+a.size>b.y; }
+
+// ---------- マップ更新 ----------
+function movePlayer(){
+  let prevX=player.x,prevY=player.y;
+  if(keys['ArrowUp']) player.y-=player.speed;
+  if(keys['ArrowDown']) player.y+=player.speed;
+  if(keys['ArrowLeft']) player.x-=player.speed;
+  if(keys['ArrowRight']) player.x+=player.speed;
+  walls.forEach(w=>{ if(checkCollision(player,w)){ player.x=prevX; player.y=prevY; }});
+  traps.forEach(t=>{ if(checkCollision(player,t)) player.hp-=t.damage; });
+  items.forEach((item,i)=>{ if(checkCollision(player,item)){ if(item.type==='heal'){ player.hp=Math.min(player.hp+20,100); healSfx.play(); } if(item.type==='shield') hasShield=true; items.splice(i,1); }});
+  npcs.forEach(npc=>{ if(checkCollision(player,npc)){ currentMode='dialogue'; dialogueText=npc.message; }});
+  doors.forEach(door=>{ if(checkCollision(player,door)) loadMap(door.targetMap); });
+  enemies.forEach(enemy=>{ if(checkCollision(player,enemy)) startBattle(enemy); });
+}
+
+// ---------- マップ切替 ----------
+function loadMap(name){
+  if(name==='room2'){ player.x=50;player.y=50; walls=[{x:50,y:50,width:100,height:20}]; enemies=[{x:200,y:100,size:32,color:'red',hp:50}]; items=[{x:150,y:150,size:20,type:'heal',color:'green'}]; traps=[{x:250,y:200,width:40,height:40,damage:10}]; npcs=[{x:100,y:100,size:32,color:'blue',message:'ここは部屋2だ！'}]; }
+}
+
+// ---------- 戦闘 ----------
+function startBattle(enemy){ currentMode='battle'; battleEnemy=enemy; bullets=[]; bgm.play(); }
+function spawnBullet(){ if(!battleEnemy) return; bullets.push({ x:Math.random()*canvas.width, y:0, size:10, speed:2+Math.random()*3, dx:Math.random()*2-1 }); }
+function updateBattle(){
+  if(!battleEnemy) return;
+  if(Math.random()<0.02) spawnBullet();
+  bullets.forEach((b,i)=>{ b.y+=b.speed; b.x+=b.dx*(hasShield?0.5:1); if(checkCollision(player,b)){ player.hp-=5; bullets.splice(i,1); hitSfx.play(); } if(b.y>canvas.height) bullets.splice(i,1); });
+  if(keys['ArrowUp']) player.y-=player.speed;
+  if(keys['ArrowDown']) player.y+=player.speed;
+  if(keys['ArrowLeft']) player.x-=player.speed;
+  if(keys['ArrowRight']) player.x+=player.speed;
+  if(keys['z']) commandAttack();
+  if(player.hp<=0){ alert('ゲームオーバー'); location.reload(); }
+  drawBattle();
+}
+
+// ---------- 戦闘コマンド ----------
+function commandAttack(){ if(!battleEnemy) return; battleEnemy.hp-=20; hitSfx.play(); if(battleEnemy.hp<=0){ alert('勝利！'); currentMode='map'; battleEnemy=null; bullets=[]; }}
+
+// ---------- 描画 ----------
+function draw(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  walls.forEach(w=>{ ctx.fillStyle='gray'; ctx.fillRect(w.x,w.y,w.width,w.height); });
+  enemies.forEach(e=>{ ctx.fillStyle=e.color; ctx.fillRect(e.x,e.y,e.size,e.size); });
+  items.forEach(i=>{ ctx.fillStyle=i.color; ctx.fillRect(i.x,i.y,i.size,i.size); });
+  traps.forEach(t=>{ ctx.fillStyle='purple'; ctx.fillRect(t.x,t.y,t.width,t.height); });
+  npcs.forEach(npc=>{ ctx.fillStyle=npc.color; ctx.fillRect(npc.x,npc.y,npc.size,npc.size); });
+  doors.forEach(d=>{ ctx.fillStyle='orange'; ctx.fillRect(d.x,d.y,d.width,d.height); });
+  ctx.fillStyle=player.color; ctx.fillRect(player.x,player.y,player.size,player.size);
+  drawUI();
+  if(currentMode==='dialogue'){ ctx.fillStyle='white'; ctx.fillText(dialogueText,50,450); if(keys['x']) currentMode='map'; }
+}
+
+function drawBattle(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle='black'; ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle=battleEnemy.color; ctx.fillRect(battleEnemy.x,battleEnemy.y,battleEnemy.size,battleEnemy.size);
+  bullets.forEach(b=>{ ctx.fillStyle='red'; ctx.fillRect(b.x,b.y,b.size,b.size); });
+  ctx.fillStyle=player.color; ctx.fillRect(player.x,player.y,player.size,player.size);
+  drawUI();
+  ctx.fillStyle='white'; ctx.fillText('コマンド: Z=攻撃',10,70);
+}
+
+function drawUI(){ ctx.fillStyle='white'; ctx.font='16px sans-serif'; ctx.fillText('HP: '+player.hp,10,20); ctx.fillText('シールド: '+(hasShield?1:0),10,40); }
+
+// ---------- メインループ ----------
+function gameLoop(){ if(currentMode==='map') movePlayer(); else if(currentMode==='battle') updateBattle(); draw(); requestAnimationFrame(gameLoop); }
+gameLoop();
+</script>
+</body>
+</html>  
